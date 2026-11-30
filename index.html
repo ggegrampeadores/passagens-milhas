@@ -1478,7 +1478,7 @@ function viewRetratoTop(q, D, dir){
   const porDia = {};
   ofertasRetrato(ret, D, exec, null).forEach(o=>{
     const dia = o.dt.slice(0,10);
-    if(daysUntil(dia) > LIMITE_SEATS) return;
+    if(daysUntil(dia) > LIMITE_SEATS || daysUntil(dia) < 1) return; /* hoje não dá tempo de emitir e viajar */
     if(dir === "volta" && dia < q.ida) return;
     if(!porDia[dia] || +o.m < +porDia[dia].m) porDia[dia] = o;
   });
