@@ -639,8 +639,18 @@ async function rodarFonte(R, D, f, q, mcp, forcar, tentativa){
       const pares = [];
       if(D.de.length > 3){ for(let i=0;i<D.de.length;i+=3) pares.push([D.de.slice(i,i+3), D.para.slice(0,3)]); }
       else { for(let i=0;i<D.para.length;i+=3) pares.push([D.de.slice(0,3), D.para.slice(i,i+3)]); }
-      const rs = await Promise.allSettled(pares.map(([o,g])=>mcp.callTool(SERV.sk, "sk_flights_search", { f:"sk", de: o, para: g, data: D.data, classe: q.classe }, opts)));
+      const umPar = ([o,g]) => mcp.callTool(SERV.sk, "sk_flights_search", { f:"sk", de: o, para: g, data: D.data, classe: q.classe }, opts);
+      const rs = await Promise.allSettled(pares.map(umPar));
       if(REAL !== R) return;
+      /* o Skiplagged às vezes recusa um grupo por excesso de buscas (429): tenta de novo só os que falharam, uma vez */
+      const falhos = rs.map((x,i)=>x.status==="rejected" && x.reason && x.reason.retryable ? i : -1).filter(i=>i>=0);
+      if(falhos.length && falhos.length < rs.length){
+        await sleep(2000 + Math.random()*1500);
+        if(REAL !== R) return;
+        const de2 = await Promise.allSettled(falhos.map(i=>umPar(pares[i])));
+        if(REAL !== R) return;
+        falhos.forEach((i,k)=>{ if(de2[k].status === "fulfilled") rs[i] = de2[k]; });
+      }
       const ok = rs.filter(x=>x.status==="fulfilled");
       if(!ok.length) throw rs[0].reason;
       F.n = 0;
