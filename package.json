@@ -1,0 +1,6 @@
+{
+  "name": "passagens-milhas",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=20" }
+}
