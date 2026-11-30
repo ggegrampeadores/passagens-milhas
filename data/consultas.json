@@ -1,0 +1,327 @@
+{
+ "sobre": "Consultas que a tarefa diária faz no Seats.aero (get_flights). Datas: de hoje até hoje+59 dias. max_stops 1. Ordenado por milhas (padrão). LATAM e Azul não têm assentos Rio-Europa no Seats.aero, por isso só Smiles e 'todos' para a Europa.",
+ "consultas": [
+  {
+   "id": "rio-eur-smiles",
+   "origins": [
+    "GIG",
+    "SDU"
+   ],
+   "destinations": [
+    "AMS",
+    "CDG",
+    "ORY",
+    "MAD",
+    "LIS",
+    "FRA",
+    "BRU",
+    "DUS"
+   ],
+   "programs": [
+    "smiles"
+   ],
+   "cabin": "economy",
+   "max_results": 15
+  },
+  {
+   "id": "rio-eur-todos",
+   "origins": [
+    "GIG",
+    "SDU"
+   ],
+   "destinations": [
+    "AMS",
+    "CDG",
+    "ORY",
+    "MAD",
+    "LIS",
+    "FRA",
+    "BRU",
+    "DUS"
+   ],
+   "programs": null,
+   "cabin": "economy",
+   "max_results": 15
+  },
+  {
+   "id": "eur-rio-smiles",
+   "origins": [
+    "AMS",
+    "CDG",
+    "ORY",
+    "MAD",
+    "LIS",
+    "FRA",
+    "BRU",
+    "DUS"
+   ],
+   "destinations": [
+    "GIG",
+    "SDU"
+   ],
+   "programs": [
+    "smiles"
+   ],
+   "cabin": "economy",
+   "max_results": 15
+  },
+  {
+   "id": "eur-rio-todos",
+   "origins": [
+    "AMS",
+    "CDG",
+    "ORY",
+    "MAD",
+    "LIS",
+    "FRA",
+    "BRU",
+    "DUS"
+   ],
+   "destinations": [
+    "GIG",
+    "SDU"
+   ],
+   "programs": null,
+   "cabin": "economy",
+   "max_results": 15
+  },
+  {
+   "id": "sp-eur-smiles",
+   "origins": [
+    "GRU",
+    "CGH",
+    "VCP"
+   ],
+   "destinations": [
+    "AMS",
+    "CDG",
+    "ORY",
+    "MAD",
+    "LIS",
+    "FRA",
+    "BRU",
+    "DUS"
+   ],
+   "programs": [
+    "smiles"
+   ],
+   "cabin": "economy",
+   "max_results": 15
+  },
+  {
+   "id": "eur-sp-smiles",
+   "origins": [
+    "AMS",
+    "CDG",
+    "ORY",
+    "MAD",
+    "LIS",
+    "FRA",
+    "BRU",
+    "DUS"
+   ],
+   "destinations": [
+    "GRU",
+    "CGH",
+    "VCP"
+   ],
+   "programs": [
+    "smiles"
+   ],
+   "cabin": "economy",
+   "max_results": 15
+  },
+  {
+   "id": "rio-ne-smiles",
+   "origins": [
+    "GIG",
+    "SDU"
+   ],
+   "destinations": [
+    "REC",
+    "SSA",
+    "FOR",
+    "NAT",
+    "MCZ"
+   ],
+   "programs": [
+    "smiles"
+   ],
+   "cabin": "economy",
+   "max_results": 12
+  },
+  {
+   "id": "ne-rio-smiles",
+   "origins": [
+    "REC",
+    "SSA",
+    "FOR",
+    "NAT",
+    "MCZ"
+   ],
+   "destinations": [
+    "GIG",
+    "SDU"
+   ],
+   "programs": [
+    "smiles"
+   ],
+   "cabin": "economy",
+   "max_results": 12
+  },
+  {
+   "id": "rio-ne-latam",
+   "origins": [
+    "GIG",
+    "SDU"
+   ],
+   "destinations": [
+    "REC",
+    "SSA",
+    "FOR",
+    "NAT",
+    "MCZ"
+   ],
+   "programs": [
+    "latam"
+   ],
+   "cabin": "economy",
+   "max_results": 12
+  },
+  {
+   "id": "ne-rio-latam",
+   "origins": [
+    "REC",
+    "SSA",
+    "FOR",
+    "NAT",
+    "MCZ"
+   ],
+   "destinations": [
+    "GIG",
+    "SDU"
+   ],
+   "programs": [
+    "latam"
+   ],
+   "cabin": "economy",
+   "max_results": 12
+  },
+  {
+   "id": "rio-ne-azul",
+   "origins": [
+    "GIG",
+    "SDU"
+   ],
+   "destinations": [
+    "REC",
+    "SSA",
+    "FOR",
+    "NAT",
+    "MCZ"
+   ],
+   "programs": [
+    "azul"
+   ],
+   "cabin": "economy",
+   "max_results": 12
+  },
+  {
+   "id": "ne-rio-azul",
+   "origins": [
+    "REC",
+    "SSA",
+    "FOR",
+    "NAT",
+    "MCZ"
+   ],
+   "destinations": [
+    "GIG",
+    "SDU"
+   ],
+   "programs": [
+    "azul"
+   ],
+   "cabin": "economy",
+   "max_results": 12
+  },
+  {
+   "id": "rio-sp-br",
+   "origins": [
+    "GIG",
+    "SDU"
+   ],
+   "destinations": [
+    "GRU",
+    "CGH",
+    "VCP"
+   ],
+   "programs": [
+    "smiles",
+    "latam",
+    "azul"
+   ],
+   "cabin": "economy",
+   "max_results": 20
+  },
+  {
+   "id": "sp-rio-br",
+   "origins": [
+    "GRU",
+    "CGH",
+    "VCP"
+   ],
+   "destinations": [
+    "GIG",
+    "SDU"
+   ],
+   "programs": [
+    "smiles",
+    "latam",
+    "azul"
+   ],
+   "cabin": "economy",
+   "max_results": 20
+  },
+  {
+   "id": "rio-eur-exec",
+   "origins": [
+    "GIG",
+    "SDU"
+   ],
+   "destinations": [
+    "AMS",
+    "CDG",
+    "ORY",
+    "MAD",
+    "LIS",
+    "FRA",
+    "BRU",
+    "DUS"
+   ],
+   "programs": null,
+   "cabin": "business",
+   "max_results": 15
+  },
+  {
+   "id": "eur-rio-exec",
+   "origins": [
+    "AMS",
+    "CDG",
+    "ORY",
+    "MAD",
+    "LIS",
+    "FRA",
+    "BRU",
+    "DUS"
+   ],
+   "destinations": [
+    "GIG",
+    "SDU"
+   ],
+   "programs": null,
+   "cabin": "business",
+   "max_results": 15
+  }
+ ]
+}

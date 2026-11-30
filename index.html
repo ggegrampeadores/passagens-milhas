@@ -311,6 +311,7 @@ footer{padding-block:0 40px;font-size:.8rem;color:var(--muted)}
 nav.tabs{max-width:100%;overflow-x:auto;scrollbar-width:none}nav.tabs::-webkit-scrollbar{display:none}nav.tabs a{white-space:nowrap}
 @media (max-width:420px){nav.tabs{width:100%;gap:0}nav.tabs a{flex:1 1 auto;text-align:center;padding:6px 3px;font-size:.8rem}}
 [hidden]{display:none!important}
+.ret-lista{list-style:none;margin:8px 0 0;padding:0}.ret-li{display:flex;flex-wrap:wrap;justify-content:space-between;gap:6px 12px;align-items:center;padding:8px 0;border-top:1px solid var(--line,#e5e5e5)}.ret-li:first-child{border-top:0}
 </style>
 </head>
 <body>
@@ -332,7 +333,7 @@ nav.tabs{max-width:100%;overflow-x:auto;scrollbar-width:none}nav.tabs::-webkit-s
 
 <div id="app"></div>
 <footer class="wrap">
-  Preços em dinheiro do Kiwi.com e do Skiplagged; milhas de programas estrangeiros do Skiplagged. Smiles, LATAM Pass e Azul: busca direto no site de cada um. Os saldos ficam salvos só neste navegador. O site não vende passagem: confira e compre sempre no site de cada um.
+  Preços em dinheiro do Kiwi.com e do Skiplagged. Milhas: retrato diário do <a href="https://seats.aero" target="_blank" rel="noopener">Seats.aero</a> (inclui Smiles, LATAM Pass e Azul) e programas estrangeiros ao vivo pelo Skiplagged. Os saldos ficam salvos só neste navegador. O site não vende passagem: confira e compre sempre no site de cada um.
 </footer>
 <div class="toast" id="toast" hidden></div>
 
@@ -513,8 +514,9 @@ const GRUPOS_DEST = [["Holanda e Europa",["GRQ","AMS","LIS","MAD","CDG","FRA"]],
 const PROG_NOMES = { flyingblue:"Flying Blue (Air France/KLM)", virginatlantic:"Virgin Atlantic", qatar:"Qatar Privilege Club", alaska:"Alaska", american:"American AAdvantage", british:"British Airways", iberia:"Iberia", qantas:"Qantas", united:"United", aeroplan:"Aeroplan", lifemiles:"LifeMiles (Avianca)", lufthansa:"Miles & More", turkish:"Turkish", delta:"Delta", emirates:"Emirates", etihad:"Etihad", copa:"Copa ConnectMiles", aeromexico:"Aeroméxico", eurobonus:"SAS EuroBonus", finnair:"Finnair", singapore:"Singapore", velocity:"Velocity", jetblue:"JetBlue", asiamiles:"Asia Miles", ethiopian:"Ethiopian", saudia:"Saudia", eva:"EVA", jal:"JAL", porter:"Porter", frontier:"Frontier", spirit:"Spirit", smiles:"Smiles", latam:"LATAM Pass", azul:"Azul Fidelidade", livelo:"Livelo" };
 
 /* ===================== voos reais: servidor do site (/api/voos) consulta Kiwi e Skiplagged ===================== */
-const SERV = { seats:"Seats.Aero", kiwi:"Kiwi", sk:"Skiplagged" };
-const FONTE_TXT = { seats:"Milhas (Skiplagged)", kiwi:"Dinheiro (Kiwi)", sk:"Dinheiro (Skiplagged)" };
+const SERV = { seats:"Seats.Aero", aw:"Skiplagged", kiwi:"Kiwi", sk:"Skiplagged" };
+const FONTE_TXT = { seats:"Milhas (Seats.aero)", aw:"Milhas (Skiplagged)", kiwi:"Dinheiro (Kiwi)", sk:"Dinheiro (Skiplagged)" };
+const FONTES = ["seats","aw","kiwi","sk"];
 const LIMITE_SEATS = 60;
 const sleep = ms => new Promise(r=>setTimeout(r, ms));
 const isoBR = iso => iso.split("-").reverse().join("/");
@@ -537,6 +539,44 @@ function mcpApi(){
   }});
   return mcpP;
 }
+/* Retrato diário do Seats.aero: uma tarefa agendada no Claude consulta o Seats.aero uma vez por dia
+   e grava data/milhas.json no repositório. Aqui só lemos esse arquivo (uma vez por visita). */
+let retratoP = null;
+function carregarRetrato(forcar){
+  if(!retratoP || forcar) retratoP = fetch("/data/milhas.json" + (forcar ? "?n=" + Date.now() : ""), { headers:{ "Accept":"application/json" } })
+    .then(r=>{ if(!r.ok) throw { code:"retrato", message:"HTTP " + r.status, retryable:true }; return r.json(); })
+    .then(j=>{ if(!j || !Array.isArray(j.ofertas)) throw { code:"retrato", message:"arquivo inválido" }; return j; })
+    .catch(e=>{ retratoP = null; throw (e && e.code) ? e : { code:"offline", message:"sem conexão com a internet", retryable:true }; });
+  return retratoP;
+}
+const minDesde = iso => { const t = Date.parse(iso); return isFinite(t) ? Math.max(0, Math.round((Date.now() - t)/60000)) : 0; };
+const cabRetrato = exec => exec ? "business" : "economy";
+function rotaNoRetrato(ret, D, exec){
+  return (ret.rotas || []).some(r=>r.cabine === cabRetrato(exec) && D.de.some(a=>(r.de||[]).includes(a)) && D.para.some(a=>(r.para||[]).includes(a)));
+}
+function ofertasRetrato(ret, D, exec, data){
+  const cab = cabRetrato(exec), hoje = todayISO();
+  return ret.ofertas.filter(o=>o && o.c === cab && D.de.includes(o.o) && D.para.includes(o.d) && typeof o.dt === "string"
+    && o.dt.slice(0,10) >= hoje && (!data || o.dt.slice(0,10) === data));
+}
+/* converte para o formato que o Seats.aero devolve, para reaproveitar lerSeats */
+function retratoParaSeats(ret, lista){
+  const extra = minDesde(ret.geradoEm);
+  return { operating_carriers: ret.cias || {}, flights: lista.map(o=>{
+    const age = (+o.age || 0) + extra;
+    const w = Array.isArray(o.w) ? o.w.slice() : [];
+    if(age > 36*60 && !w.includes("stale")) w.push("stale");
+    const voos = String(o.v||"").split(",").map(x=>x.trim()).filter(Boolean);
+    return { origin:o.o, destination:o.d, departs_at:o.dt, arrives_at:o.at || "", duration_minutes:+o.dur || 0, stops:+o.st || 0,
+      flights:o.v, miles_price:+o.m, mileage_program:o.p, taxes:o.tx || "", cabin:o.c, remaining_seats:+o.s || null, minutes_old:age, warnings:w,
+      operating_carriers:[...new Set(voos.map(v=>v.slice(0,2)))],
+      amenities: Array.isArray(o.sg) ? o.sg.map(x=>({ origin:x[0], destination:x[1] })) : [] };
+  }) };
+}
+function urlSeats(D, exec){
+  const u = new URLSearchParams({ date:D.data, origins:D.de.join(","), destinations:D.para.join(","), applicable_cabin:cabRetrato(exec), min_seats:"1", stops:"1" });
+  return "https://seats.aero/search?" + u.toString();
+}
 const chaveBusca = q => [q.origem, q.destino, q.tipo, q.ida, q.tipo==="ida-volta" ? q.volta : "", q.classe].join("|");
 let REAL = null;
 function trechosDaBusca(q){
@@ -552,13 +592,13 @@ function iniciarBusca(q, forcar){
   if(REAL && REAL.chave === chave && !forcar) return REAL;
   const R = { chave, dirs:{}, semMcp:false, inicio:Date.now() };
   Object.entries(trechosDaBusca(q)).forEach(([k,t])=>{
-    R.dirs[k] = Object.assign(t, { fontes:{ seats:{st:"carregando"}, kiwi:{st:"carregando"}, sk:{st:"carregando"} }, itins:{}, cias:{}, skAwards:[], awUrl:null, seatsUrl:null, skUrl:null, cotacao:null });
+    R.dirs[k] = Object.assign(t, { fontes:{ seats:{st:"carregando"}, aw:{st:"carregando"}, kiwi:{st:"carregando"}, sk:{st:"carregando"} }, itins:{}, cias:{}, skAwards:[], awUrl:null, seatsUrl:null, skUrl:null, cotacao:null });
   });
   REAL = R;
   mcpApi().then(mcp=>{
     if(REAL !== R) return;
     if(!mcp){ R.semMcp = true; Object.values(R.dirs).forEach(D=>Object.values(D.fontes).forEach(F=>{ F.st = "off"; })); atualizarResultados(); return; }
-    Object.values(R.dirs).forEach(D=>["seats","kiwi","sk"].forEach(f=>rodarFonte(R, D, f, q, mcp, !!forcar)));
+    Object.values(R.dirs).forEach(D=>FONTES.forEach(f=>rodarFonte(R, D, f, q, mcp, !!forcar)));
   });
   return R;
 }
@@ -576,6 +616,15 @@ async function rodarFonte(R, D, f, q, mcp, forcar, tentativa){
   try{
     let quando = null;
     if(f === "seats"){
+      const ret = await carregarRetrato();
+      if(REAL !== R) return;
+      D.retrato = ret;
+      if(daysUntil(D.data) > LIMITE_SEATS){ F.st = "fora"; atualizarResultados(); return; }
+      if(!rotaNoRetrato(ret, D, exec)){ F.st = "semrota"; atualizarResultados(); return; }
+      D.seatsUrl = urlSeats(D, exec);
+      F.n = lerSeats(D, retratoParaSeats(ret, ofertasRetrato(ret, D, exec, D.data)), exec);
+      quando = ret.geradoEm;
+    } else if(f === "aw"){
       if(daysUntil(D.data) > LIMITE_SEATS){ F.st = "fora"; atualizarResultados(); return; }
       const res = await mcp.callTool(SERV.sk, "sk_award_search", { f:"award", de: D.de, para: D.para, data: D.data, classe: q.classe }, opts);
       if(REAL !== R) return;
@@ -642,9 +691,11 @@ function lerSeats(D, p, exec){
     const m = String(fl.taxes||"").match(/([\d.,]+)\s*([A-Z]{3})/);
     const taxa = m ? { valor: parseFloat(m[1].replace(/,/g,"")), moeda: m[2] } : null;
     const a = { prog: String(fl.mileage_program||""), milhas: +fl.miles_price, taxa, taxaTxt: String(fl.taxes||""), desconhecida: w.includes("unknown_taxes") || !taxa,
-      assentos: fl.remaining_seats || null, idade: +fl.minutes_old || 0, velho: w.includes("stale"), cias: Array.isArray(fl.operating_carriers) ? fl.operating_carriers : [] };
-    const ex = it.awards.find(x=>x.prog === a.prog);
-    if(!ex){ it.awards.push(a); n++; }
+      src:"seats", assentos: fl.remaining_seats || null, idade: +fl.minutes_old || 0, velho: w.includes("stale"), cias: Array.isArray(fl.operating_carriers) ? fl.operating_carriers : [] };
+    /* guardado à parte: itinsComMilhas refaz it.awards a cada desenho a partir daqui + milhas do Skiplagged */
+    it.seatsAwards = it.seatsAwards || [];
+    const ex = it.seatsAwards.find(x=>x.prog === a.prog);
+    if(!ex){ it.seatsAwards.push(a); n++; }
     else if(a.milhas < ex.milhas) Object.assign(ex, a);
   });
   return n;
@@ -679,7 +730,7 @@ const mesmaCia = (a, b) => { const x = normCia(a), y = normCia(b); return !!x &&
    Senão, vira um cartão só de milhas. Refeito a cada desenho, então a ordem em que as fontes chegam não importa. */
 function itinsComMilhas(D){
   const base = Object.values(D.itins);
-  base.forEach(it=>{ it.awards = []; });
+  base.forEach(it=>{ it.awards = (it.seatsAwards||[]).map(a=>Object.assign({}, a)); });
   const soltos = {};
   (D.skAwards||[]).forEach(a=>{
     let alvo = null;
@@ -944,7 +995,7 @@ function viewBusca(){
   </div>
   </div>
   <main class="wrap">
-    <div class="notice">${ICON_INFO}<div><b>Preços de verdade.</b> Dinheiro vem do Kiwi.com e do Skiplagged. Milhas de programas estrangeiros (Flying Blue, Virgin, Qatar, Aeroplan e outros) vêm do Skiplagged, para os próximos ${LIMITE_SEATS} dias. Smiles, LATAM Pass e Azul não abrem a busca para outros sites: o resultado traz os botões para procurar direto neles.</div></div>
+    <div class="notice">${ICON_INFO}<div><b>Preços de verdade.</b> Dinheiro vem do Kiwi.com e do Skiplagged. Milhas para os próximos ${LIMITE_SEATS} dias: Smiles, LATAM Pass, Azul e outros num retrato feito uma vez por dia pelo <a href="https://seats.aero" target="_blank" rel="noopener">Seats.aero</a>, e programas estrangeiros (Flying Blue, Virgin, Qatar, Aeroplan) ao vivo pelo Skiplagged.</div></div>
     <section class="how">
       <div><b>1. Carteira</b><p>Lance os saldos de cada um: milhas nas companhias e pontos de banco e cartão, com vencimento.</p></div>
       <div><b>2. Busca</b><p>Escolha destino, datas e o limite de horas. Para Groningen, o site testa sete cidades de entrada.</p></div>
@@ -1288,7 +1339,7 @@ function avaliarReal(it, q, D, dir, saldos){
     const notas = [];
     if(tx == null) notas.push(`<b>Taxas não informadas</b>${a.taxaTxt ? ` (${esc(a.taxaTxt)})` : ""}: confira no site antes de emitir.`);
     if(a.assentos) notas.push(`Restam ${esc(a.assentos)} lugar${a.assentos>1?"es":""} nesse preço.`);
-    if(a.idade) notas.push(`Visto há ${a.idade < 60 ? a.idade+" min" : Math.round(a.idade/60)+" h"}${a.velho ? ", pode ter mudado" : ""}.`);
+    if(a.idade) notas.push(`Visto${a.src==="seats" ? " pelo Seats.aero" : ""} há ${a.idade < 60 ? a.idade+" min" : a.idade < 2880 ? Math.round(a.idade/60)+" h" : Math.round(a.idade/1440)+" dias"}${a.velho ? ", pode ter mudado" : ""}.`);
     if(latamParceiro && a.prog !== "latam") notas.push("Voo da LATAM visto via parceiro: no LATAM Pass o preço pode ser outro.");
     const base = { programa:a.prog, milhas:a.milhas*pagantes, porBilhete:a.milhas, taxas, trem:tremTotal, mont, award:a, notas:notas.join(" ") };
     if(mont.faltam === 0) opcoes.push({ ...base, tipo:"milhas", pagar:taxas + tremTotal, custo:mont.custo + taxas + tremTotal });
@@ -1311,7 +1362,8 @@ function linksReal(av, q, D, dir){
   const progs = [...new Set(it.awards.map(a=>a.prog))];
   progs.forEach(p=>{ if(SITES_EMISSAO[p]) L.push(`<a href="${SITES_EMISSAO[p][1]}" target="_blank" rel="noopener">Emitir na ${SITES_EMISSAO[p][0]} ↗</a>`); });
   it.awards.forEach(a=>{ if(!SITES_EMISSAO[a.prog] && a.url && !L.some(x=>x.includes(a.url))) L.push(`<a href="${esc(a.url)}" target="_blank" rel="noopener">Emitir no ${esc(PROG_NOMES[a.prog]||a.progNome||a.prog)} ↗</a>`); });
-  if(it.awards.length && D.awUrl) L.push(`<a href="${esc(D.awUrl)}" target="_blank" rel="noopener">Milhas no Skiplagged ↗</a>`);
+  if(it.awards.some(a=>a.src==="seats") && urlOk(D.seatsUrl)) L.push(`<a href="${esc(D.seatsUrl)}" target="_blank" rel="noopener">Milhas no Seats.aero ↗</a>`);
+  if(it.awards.some(a=>a.src!=="seats") && D.awUrl) L.push(`<a href="${esc(D.awUrl)}" target="_blank" rel="noopener">Milhas no Skiplagged ↗</a>`);
   if(av.latamParceiro) L.push(`<a href="https://www.latamairlines.com/br/pt" target="_blank" rel="noopener">Conferir no LATAM Pass ↗</a>`);
   const gq = `Flights from ${it.from} to ${it.to} on ${data} one way ${pax} adults${q.classe==="exec"?" business class":""}`;
   L.push(`<a href="https://www.google.com/travel/flights?q=${encodeURIComponent(gq)}" target="_blank" rel="noopener">Google Flights ↗</a>`);
@@ -1369,7 +1421,8 @@ function viewItin(av, q, D, dir, isBest, noResumo){
   return `<article class="pass ${isBest?"best":""}">${isBest?'<span class="ribbon">Melhor escolha</span>':""}<div class="pass-top">${head}${viewTrilho(av, dir, data)}${rail}${avisoMilhas}${avisoLatam}${sep}</div><div class="perf" aria-hidden="true"></div><div class="opts">${opts}${outros}</div><div class="pass-links">${linksReal(av, q, D, dir)}${usar}</div></article>`;
 }
 function textoErro(F, f){
-  const n = { seats:"Skiplagged (milhas)", kiwi:"Kiwi", sk:"Skiplagged" }[f];
+  const n = { seats:"Seats.aero (retrato diário)", aw:"Skiplagged (milhas)", kiwi:"Kiwi", sk:"Skiplagged" }[f];
+  if(F.code === "retrato") return `Não deu para abrir o retrato do Seats.aero agora. Tente de novo em alguns minutos.`;
   switch(F.code){
     case "needs_reauth": return `O login do ${n} expirou. Reconecte o ${n} nos conectores do Claude e tente de novo.`;
     case "server_not_connected": return `O conector ${n} não está ligado na sua conta do Claude. Ligue em Configurações > Conectores.`;
@@ -1384,23 +1437,57 @@ function textoErro(F, f){
     default: return `Não deu certo agora no ${n}${F.msg ? ` (${esc(String(F.msg).slice(0,120))})` : ""}.`;
   }
 }
+function fmtQuando(iso){
+  const d = new Date(iso); if(isNaN(d)) return "";
+  const hoje = new Date(), ontem = new Date(Date.now() - 864e5);
+  const hm = `${String(d.getHours()).padStart(2,"0")}:${String(d.getMinutes()).padStart(2,"0")}`;
+  if(d.toDateString() === hoje.toDateString()) return `hoje ${hm}`;
+  if(d.toDateString() === ontem.toDateString()) return `ontem ${hm}`;
+  return `${String(d.getDate()).padStart(2,"0")}/${String(d.getMonth()+1).padStart(2,"0")} ${hm}`;
+}
 function viewFontes(D, dir){
   const chip = f => {
     const F = D.fontes[f];
     let st, txt, extra = "";
     if(F.st === "carregando"){ st = "local"; txt = "buscando…"; }
-    else if(F.st === "ok"){ st = "ok"; txt = F.n ? `${F.n} resultado${F.n>1?"s":""}` : "nada nessa data"; if(F.quando){ const d = new Date(F.quando); if(!isNaN(d)) txt += ` · ${String(d.getHours()).padStart(2,"0")}:${String(d.getMinutes()).padStart(2,"0")}`; } }
+    else if(F.st === "ok"){ st = "ok"; txt = F.n ? `${F.n} resultado${F.n>1?"s":""}` : "nada nessa data"; if(f === "seats" && F.quando){ txt += ` · retrato de ${fmtQuando(F.quando)}`; } else if(F.quando){ const d = new Date(F.quando); if(!isNaN(d)) txt += ` · ${String(d.getHours()).padStart(2,"0")}:${String(d.getMinutes()).padStart(2,"0")}`; } }
+    else if(F.st === "semrota"){ st = "local"; txt = "rota fora do retrato"; }
+    else if(F.st === "fora" && f === "seats"){ st = "local"; txt = `só até ${LIMITE_SEATS} dias`; }
     else if(F.st === "fora"){ st = "local"; txt = `só até ${LIMITE_SEATS} dias`; extra = `<div class="small muted">Milhas: o Skiplagged só mostra assentos em milhas dos próximos ${LIMITE_SEATS} dias. Para esta data, procure direto na <a href="https://www.smiles.com.br/passagens" target="_blank" rel="noopener">Smiles ↗</a>, <a href="https://www.latamairlines.com/br/pt" target="_blank" rel="noopener">LATAM ↗</a> e <a href="https://www.voeazul.com.br" target="_blank" rel="noopener">Azul ↗</a>.</div>`; }
     else if(F.st === "off"){ st = "err"; txt = "indisponível"; }
     else { st = "err"; txt = "falhou"; extra = `<div class="small" style="color:var(--bad)">${textoErro(F, f)} <button type="button" class="small" data-retry="${esc(dir)}|${f}">Tentar de novo</button></div>`; }
     return { html:`<span class="fonte"><span class="dot ${st}"></span><b>${FONTE_TXT[f]}</b> <span class="muted">${esc(txt)}</span></span>`, extra };
   };
-  const cs = ["seats","kiwi","sk"].map(chip);
+  const cs = FONTES.map(chip);
   return `<div class="fontes">${cs.map(c=>c.html).join("")}</div>${cs.map(c=>c.extra).filter(Boolean).join("")}`;
 }
 const nomeDestBR = q => DESTINOS[q.destino].tipo === "groningen" ? "Amsterdã, Paris, Madri ou Lisboa" : DESTINOS[q.destino].nome;
+function viewRetratoTop(q, D, dir){
+  const ret = D.retrato, exec = q.classe === "exec";
+  if(!ret || !rotaNoRetrato(ret, D, exec)) return "";
+  const porDia = {};
+  ofertasRetrato(ret, D, exec, null).forEach(o=>{
+    const dia = o.dt.slice(0,10);
+    if(daysUntil(dia) > LIMITE_SEATS) return;
+    if(dir === "volta" && dia < q.ida) return;
+    if(!porDia[dia] || +o.m < +porDia[dia].m) porDia[dia] = o;
+  });
+  const top = Object.values(porDia).sort((a,b)=>(+a.m)-(+b.m) || a.dt.localeCompare(b.dt)).slice(0, 6);
+  if(!top.length) return "";
+  const linhas = top.map(o=>{
+    const dia = o.dt.slice(0,10), atual = dia === D.data;
+    const prog = PROG_NOMES[o.p] || o.p;
+    const cia = String(o.v||"").split(",").map(v=>v.trim().slice(0,2)).filter(Boolean);
+    const ciaNome = [...new Set(cia)].map(c=>(ret.cias && ret.cias[c]) || c).join(" + ");
+    return `<li class="ret-li"><span><b>${fmtDia(dia)}</b> · ${esc(o.o)} → ${esc(o.d)} · ${esc(ciaNome)}${+o.st ? ` · ${+o.st} parada${+o.st>1?"s":""}` : " · direto"}</span>
+      <span><b class="mono">${(+o.m).toLocaleString("pt-BR")}</b> ${esc(prog)} ${atual ? `<span class="tag">data da busca</span>` : `<button type="button" class="small" data-retdata="${esc(dir)}|${esc(dia)}">Ver esta data</button>`}</span></li>`;
+  }).join("");
+  return `<section class="block ret-top"><div class="block-head"><div><h2>Datas mais baratas em milhas</h2>
+    <p class="small muted">Retrato diário do <a href="https://seats.aero" target="_blank" rel="noopener">Seats.aero ↗</a>, de ${esc(fmtQuando(ret.geradoEm))}, para os próximos ${LIMITE_SEATS} dias. Os assentos mudam rápido: confira no programa antes de transferir pontos.</p></div></div>
+    <ul class="ret-lista">${linhas}</ul></section>`;
+}
 function viewMilhasBR(q, D, dir){
-  return `<div class="notice">${ICON_INFO}<div><b>Smiles, LATAM Pass e Azul:</b> esses programas não deixam outros sites buscarem os assentos. Procure ${esc(dir==="ida" ? ORIGENS[q.origem].nome : nomeDestBR(q))} → ${esc(dir==="ida" ? nomeDestBR(q) : ORIGENS[q.origem].nome)} em ${fmtDia(D.data)} direto neles:
+  return `<div class="notice">${ICON_INFO}<div><b>Smiles, LATAM Pass e Azul:</b> esses programas não deixam outros sites buscarem ao vivo. O site mostra o que o retrato diário do Seats.aero viu; para conferir ou ver outras datas, procure ${esc(dir==="ida" ? ORIGENS[q.origem].nome : nomeDestBR(q))} → ${esc(dir==="ida" ? nomeDestBR(q) : ORIGENS[q.origem].nome)} em ${fmtDia(D.data)} direto neles:
     <a href="https://www.smiles.com.br/passagens" target="_blank" rel="noopener">Smiles ↗</a> · <a href="https://www.latamairlines.com/br/pt" target="_blank" rel="noopener">LATAM Pass ↗</a> · <a href="https://www.voeazul.com.br" target="_blank" rel="noopener">Azul ↗</a></div></div>`;
 }
 function avaliarDir(q, D, dir, saldos){
@@ -1467,6 +1554,7 @@ function viewResultados(){
     ${q.tipo==="ida-volta" ? `<div class="pills dir-pills" role="group" aria-label="Trecho">${pill("dir","ida",`Ida · ${fmtDia(q.ida)}`)}${pill("dir","volta",`Volta · ${fmtDia(q.volta)}`)}</div>` : ""}
     ${viewFontes(D, dir)}
     ${viewMilhasBR(q, D, dir)}
+    ${viewRetratoTop(q, D, dir)}
     <div class="res-bar">
       <div class="toolbar">
         <div class="pills" role="group" aria-label="Ordenar por">${pill("ordem","custo","Menor custo")}${pill("ordem","pagar","Menos dinheiro")}${pill("ordem","tempo","Mais rápido")}</div>
@@ -1478,7 +1566,7 @@ function viewResultados(){
     ${cards || vazio}
     ${lista.length > limite ? `<button type="button" id="r-mais" class="mais">Mostrar mais ${Math.min(20, lista.length-limite)} opções</button>` : ""}
     ${fora>0?`<p class="small muted">${fora} ${fora===1?"opção ficou":"opções ficaram"} de fora por passar de ${q.maxH} horas. <a href="#busca">Ajustar o tempo máximo</a></p>`:""}
-    <p class="small muted">Dinheiro: preço por pessoa do Kiwi.com ou do Skiplagged, o menor dos dois. Milhas: Skiplagged, com dados de até algumas horas atrás e taxas convertidas para reais de forma aproximada. Confira sempre no link antes de comprar ou emitir.</p>
+    <p class="small muted">Dinheiro: preço por pessoa do Kiwi.com ou do Skiplagged, o menor dos dois. Milhas: retrato diário do <a href="https://seats.aero" target="_blank" rel="noopener">Seats.aero</a> e Skiplagged ao vivo, com taxas convertidas para reais de forma aproximada. Confira sempre no link antes de comprar ou emitir.</p>
     ${viewDicasDatas(q)}
     ${viewStopovers(q, avaliarDir(q, R.dirs.ida, "ida", S.saldos))}
     ${dest.tipo === "groningen" ? viewTrechos() : ""}
@@ -1602,6 +1690,15 @@ function bind(r){
     document.querySelectorAll("[data-tipo]").forEach(b=>b.addEventListener("click", ()=>{ resultadosUI.tipo = b.dataset.tipo; resultadosUI.limite = 20; rerender(); }));
     document.querySelectorAll("[data-dir]").forEach(b=>b.addEventListener("click", ()=>{ resultadosUI.dir = b.dataset.dir; resultadosUI.limite = 20; rerender(); }));
     document.querySelectorAll("[data-retry]").forEach(b=>b.addEventListener("click", ()=>{ const [d,f] = b.dataset.retry.split("|"); tentarFonte(d, f); }));
+    document.querySelectorAll("[data-retdata]").forEach(b=>b.addEventListener("click", ()=>{
+      const [d, dia] = b.dataset.retdata.split("|");
+      if(!busca || !/^\d{4}-\d{2}-\d{2}$/.test(dia)) return;
+      const q = Object.assign({}, busca);
+      if(d === "volta") q.volta = dia;
+      else { q.ida = dia; if(q.tipo === "ida-volta" && q.volta && q.volta < dia) q.volta = dia; }
+      busca = q; lsSet("rota-milhas-busca", q); resultadosUI.limite = 20; resultadosUI.escolha = {};
+      rerender(); window.scrollTo({ top:0, behavior:"smooth" }); toast(`Buscando ${d === "volta" ? "a volta" : "a ida"} em ${fmtDia(dia)}.`);
+    }));
     document.querySelectorAll("[data-usar]").forEach(b=>b.addEventListener("click", ()=>{ const [d,k] = b.dataset.usar.split("|"); resultadosUI.escolha = Object.assign({}, resultadosUI.escolha, {[d]:k}); rerender(); toast(`${d==="ida"?"Ida":"Volta"} escolhida para o resumo da viagem.`); }));
     if($("#r-mais")) $("#r-mais").addEventListener("click", ()=>{ resultadosUI.limite = (resultadosUI.limite||20) + 20; rerender(); });
     if($("#r-atualizar")) $("#r-atualizar").addEventListener("click", ()=>{ if(busca && busca.ida >= todayISO()){ iniciarBusca(busca, true); rerender(); toast("Buscando os preços de novo."); } });
